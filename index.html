@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dino LLM Runner</title>
+<style>
+  :root{
+    --bg:#0f172a;        /* fondo */
+    --fg:#e2e8f0;        /* texto */
+    --accent:#22d3ee;    /* acentos */
+    --danger:#f87171;    /* error */
+    --ok:#34d399;        /* ok */
+    --ground:#1f2937;
+    --plant:#66bb6a;
+    --dino:#fbbf24;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:system-ui,Segoe UI,Roboto,Inter,Arial; color:var(--fg);
+    background:linear-gradient(180deg,#0b1024 0%, var(--bg) 100%);
+    display:flex; flex-direction:column; align-items:center; gap:12px; padding:18px;
+  }
+
+  h1{font-size:clamp(20px,3vw,28px); margin:6px 0 0 0; font-weight:700; letter-spacing:.3px}
+  .subtitle{opacity:.8; margin:0 0 10px 0; font-size:14px}
+
+  /* Marco del juego */
+  .frame{
+    width: min(92vw, 860px);
+    height: min(48vh, 320px);
+    min-height: 240px;
+    border:1px solid #334155;
+    border-radius:14px;
+    overflow:hidden;
+    position:relative;
+    background:
+      radial-gradient(800px 200px at 20% -50%, #1c254a 0%, transparent 60%),
+      radial-gradient(800px 200px at 80% -60%, #1a2a52 0%, transparent 60%),
+      linear-gradient(180deg,#0e142c 0%, #0f172a 100%);
+  }
+
+  .hud{
+    position:absolute; inset:12px 12px auto auto; display:flex; gap:14px;
+    align-items:center; font-weight:600; z-index:5;
+    background:#00000033; padding:8px 10px; border-radius:10px; backdrop-filter: blur(6px);
+  }
+  .hud span{opacity:.9}
+
+  .ground{
+    position:absolute; left:0; right:0; bottom:0; height:22%;
+    background:linear-gradient(180deg,var(--ground),#0b1220);
+    box-shadow: inset 0 8px 12px #0b1220;
+  }
+  .ground::before{
+    content:""; position:absolute; inset:0; background:
+      repeating-linear-gradient(90deg, #111827 0 28px, #0b1220 28px 56px);
+    opacity:.18;
+    animation: moveGround 1.2s linear infinite;
+  }
+  @keyframes moveGround { from{background-position:0 0} to{background-position:-56px 0} }
+
+  /* Dino */
+  .dino{
+    --size: 46px;
+    position:absolute; left: 40px; bottom: calc(22%); width: var(--size); height: var(--size);
+    border-radius: 8px;
+    background:
+      conic-gradient(from 0deg at 70% 60%, #ffd166 0 25%, #f59e0b 0 100%);
+    box-shadow: 0 6px 12px #00000055, inset -6px -8px 0 #c97f09;
+    outline:2px solid #00000033;
+  }
+  .dino::after{ /* ojo */
+    content:""; position:absolute; width:8px; height:8px; border-radius:50%;
+    right:8px; top:10px; background:#111827; box-shadow: 0 0 0 2px #ffffff55 inset;
+  }
+
+  /* Plantas (obstáculos) */
+  .plant{
+    position:absolute; bottom: calc(22%);
+    width: 18px; height: 36px; background: var(--plant);
+    border-radius: 6px 6px 0 0; outline:1px solid #00000033;
+    box-shadow: inset -4px -6px 0 #2e7d32;
+  }
+  .plant::after, .plant::before{
+    content:""; position:absolute; bottom:10px; width:10px; height:20px;
+    background: var(--plant); border-radius:6px 6px 0 0; box-shadow: inset -3px -4px 0 #2e7d32;
+  }
+  .plant::before{ left:-12px; height:16px }
+  .plant::after { left: 14px; height:22px }
+
+  /* Botones */
+  .controls{
+    display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  }
+  button{
+    background: #0ea5e9; color:white; border:0; border-radius:10px;
+    padding:10px 14px; font-weight:700; cursor:pointer; letter-spacing:.2px;
+    box-shadow: 0 6px 18px #0ea5e955;
+  }
+  button.secondary{ background:#334155 }
+  button:disabled{ opacity:.6; cursor:not-allowed }
+
+  /* Modal de preguntas */
+  .overlay{
+    position:fixed; inset:0; background:#020617cc; display:none;
+    align-items:center; justify-content:center; z-index:50; padding:16px;
+  }
+  .card{
+    width:min(92vw, 820px);
+    background:#0b1220; border:1px solid #1e293b; border-radius:16px; padding:18px;
+    box-shadow: 0 20px 60px #0008;
+  }
+  .card h2{ margin:0 0 10px 0; font-size:20px }
+  .qtext{ line-height:1.5; margin-bottom:14px }
+  .options{ display:grid; gap:10px; margin:12px 0 }
+  .option{
+    background:#0f1a2d; border:1px solid #1f2a40; border-radius:10px; padding:10px;
+    display:flex; gap:10px; align-items:center;
+  }
+  .option input{ transform: scale(1.2) }
+
+  .columns{
+    display:grid; grid-template-columns: 1fr 1fr; gap:14px;
+  }
+  .col{ background:#0f1a2d; border:1px solid #1f2a40; border-radius:10px; padding:10px }
+  .pair{ display:flex; align-items:center; gap:8px; margin:8px 0 }
+  select{
+    background:#0b1220; color:var(--fg); border:1px solid #1f2a40; border-radius:8px; padding:6px 8px;
+  }
+
+  .feedback{
+    margin-top:10px; font-weight:700;
+  }
+  .ok{ color: var(--ok) }
+  .err{ color: var(--danger) }
+
+  .toast{
+    position:fixed; left:50%; transform:translateX(-50%);
+    bottom:18px; background:#111827; border:1px solid #1f2937;
+    padding:8px 12px; border-radius:10px; box-shadow: 0 10px 24px #0006; display:none;
+  }
+
+  /* Ayuda táctil */
+  .tapzone{
+    position:absolute; inset:0; z-index:2; pointer-events:auto;
+  }
+  .tap-hint{
+    position:absolute; left:12px; bottom: calc(22% + 54px);
+    background:#00000055; padding:6px 8px; border-radius:8px; font-size:12px;
+    backdrop-filter: blur(4px);
+  }
+
+  /* Accesibilidad para usuarios que prefieren menos animación */
+  @media (prefers-reduced-motion: reduce) {
+    .ground::before{ animation: none }
+  }
+</style>
+</head>
+<body>
+  <h1>Dino LLM Runner</h1>
+  <p class="subtitle">Salta las plantas. Si pierdes, responde una pregunta sobre LLM para volver a jugar.</p>
+
+  <div class="frame" id="frame" aria-label="Área de juego">
+    <div class="hud"><span>🏁 <b id="score">0</b></span><span>⚡ <b id="speed">1.0x</b></span></div>
+    <div class="tapzone" id="tapzone" aria-label="Tocar para saltar" title="Toca o presiona ESPACIO/↑ para saltar"></div>
+    <div class="tap-hint">Toca o presiona <b>Espacio</b> / <b>↑</b> para saltar</div>
+    <div class="dino" id="dino" role="img" aria-label="Dinosaurio"></div>
+    <div class="ground"></div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn">▶️ Iniciar</button>
+    <button id="pauseBtn" class="secondary" disabled>⏸️ Pausa</button>
+    <button id="jumpBtn" class="secondary">🦖 Saltar</button>
+  </div>
+
+  <!-- Modal de preguntas -->
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="quizTitle">
+    <div class="card">
+      <h2 id="quizTitle">Pregunta de repaso LLM</h2>
+      <div id="quizContainer"></div>
+      <div class="feedback" id="feedback" aria-live="polite"></div>
+      <div style="display:flex; gap:10px; margin-top:12px">
+        <button id="submitAnswer">Comprobar</button>
+        <button id="playAgain" class="secondary" style="display:none">🔄 Jugar de nuevo</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* =======================
+   Juego simple estilo runner
+   ======================= */
+
+const frame = document.getElementById('frame');
+const dino  = document.getElementById('dino');
+const tapzone = document.getElementById('tapzone');
+const scoreEl = document.getElementById('score');
+const speedEl = document.getElementById('speed');
+const startBtn = document.getElementById('startBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const jumpBtn  = document.getElementById('jumpBtn');
+
+let state = {
+  running:false, paused:false, gameOver:false,
+  dinoY:0, dinoV:0, gravity: 1800, jumpV: 620,
+  speed: 320,         // px/seg (base)
+  speedMul: 1.0,      // multiplicador
+  spawnMin: 900,      // ms
+  spawnMax: 1600,     // ms
+  lastTime: null,
+  score: 0,
+  obstacles: new Set(),
+  nextSpawn: 900
+};
+
+function resetGame(){
+  // limpiar obstáculos
+  state.obstacles.forEach(el=> el.remove());
+  state.obstacles.clear();
+  // reset
+  state.running=false; state.paused=false; state.gameOver=false;
+  state.dinoY=0; state.dinoV=0; state.score=0;
+  state.speedMul=1.0; state.speed=320;
+  state.nextSpawn = rand(state.spawnMin, state.spawnMax);
+  updateDino();
+  scoreEl.textContent = "0";
+  speedEl.textContent = state.speedMul.toFixed(1) + "x";
+  startBtn.disabled=false;
+  pauseBtn.disabled=true;
+}
+resetGame();
+
+function startGame(){
+  if(state.running) return;
+  state.running=true; state.paused=false; state.lastTime=null;
+  startBtn.disabled=true; pauseBtn.disabled=false;
+  requestAnimationFrame(loop);
+}
+function togglePause(){
+  if(!state.running || state.gameOver) return;
+  state.paused = !state.paused;
+  pauseBtn.textContent = state.paused ? "▶️ Reanudar" : "⏸️ Pausa";
+  if(!state.paused){ state.lastTime=null; requestAnimationFrame(loop); }
+  showToast(state.paused ? "Juego en pausa" : "Reanudado");
+}
+function jump(){
+  if(!state.running || state.paused) return;
+  if(isOnGround()){
+    state.dinoV = state.jumpV;
+    // pequeña animación visual de “empuje”
+    dino.animate([{transform:'translateY(0)'},{transform:'translateY(-6px)'},{transform:'translateY(0)'}],{duration:120});
+  }
+}
+function isOnGround(){
+  return state.dinoY <= 0;
+}
+function updateDino(){
+  dino.style.transform = `translateY(${-state.dinoY}px)`;
+}
+
+function spawnObstacle(){
+  const plant = document.createElement('div');
+  plant.className = 'plant';
+  plant.style.right = '-30px';
+  frame.appendChild(plant);
+  state.obstacles.add(plant);
+}
+
+function rand(min, max){ return Math.floor(Math.random()*(max-min+1))+min; }
+
+function loop(timestamp){
+  if(!state.running) return;
+  if(state.paused) return;
+  if(state.lastTime == null) state.lastTime = timestamp;
+  const dt = Math.min(32, timestamp - state.lastTime); // ms, cap para estabilidad
+  state.lastTime = timestamp;
+
+  // física del dino
+  state.dinoV -= state.gravity * (dt/1000);
+  state.dinoY += state.dinoV * (dt/1000);
+  if(state.dinoY < 0){ state.dinoY = 0; state.dinoV = 0; }
+  updateDino();
+
+  // mover obstáculos & colisiones
+  const px = state.speed * state.speedMul * (dt/1000);
+  state.obstacles.forEach(el=>{
+    const right = parseFloat(el.style.right || '0') + px;
+    el.style.right = right + 'px';
+    // colisión AABB
+    if(checkCollision(dino, el)) {
+      gameOver();
+    }
+    // eliminar cuando sale
+    if(right > frame.clientWidth + 60){
+      state.obstacles.delete(el);
+      el.remove();
+      // incrementar score
+      state.score += 1;
+      scoreEl.textContent = state.score;
+      // aumentar dificultad suavemente
+      if(state.score % 3 === 0){
+        state.speedMul = Math.min(2.5, state.speedMul + 0.1);
+        speedEl.textContent = state.speedMul.toFixed(1) + "x";
+      }
+    }
+  });
+
+  // generar obstáculos
+  state.nextSpawn -= dt;
+  if(state.nextSpawn <= 0){
+    spawnObstacle();
+    state.nextSpawn = rand(state.spawnMin, state.spawnMax) / state.speedMul;
+  }
+
+  if(!state.gameOver) requestAnimationFrame(loop);
+}
+
+function checkCollision(a,b){
+  const ar = a.getBoundingClientRect();
+  const br = b.getBoundingClientRect();
+  const overlap = !(ar.right < br.left || ar.left > br.right || ar.bottom < br.top || ar.top > br.bottom);
+  return overlap;
+}
+
+function gameOver(){
+  state.gameOver = true;
+  state.running = false;
+  pauseBtn.disabled = true;
+  pauseBtn.textContent = "⏸️ Pausa";
+  showToast("💥 ¡Has chocado! Responde la pregunta para continuar.");
+  openQuiz();
+}
+
+/* ==============
+   Entrada usuario
+   ============== */
+document.addEventListener('keydown', (e)=>{
+  if(e.code === 'Space' || e.code === 'ArrowUp'){
+    e.preventDefault();
+    if(!state.running && !state.gameOver) startGame();
+    jump();
+  }
+  if(e.code === 'KeyP') togglePause();
+});
+tapzone.addEventListener('pointerdown', ()=>{
+  if(!state.running && !state.gameOver) startGame();
+  jump();
+});
+startBtn.addEventListener('click', startGame);
+pauseBtn.addEventListener('click', togglePause);
+jumpBtn.addEventListener('click', jump);
+
+/* ==========
+   Toast UI
+   ========== */
+const toast = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg, dur=1800){
+  toast.textContent = msg;
+  toast.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> toast.style.display='none', dur);
+}
+
+/* ==========================
+   Banco de preguntas LLM
+   ========================== */
+
+/* Selección múltiple */
+const mcq = [
+  {
+    q: "¿Qué significan las siglas LLM en inteligencia artificial?",
+    options: ["Large Language Model","Long Learning Machine","Language Logic Mechanism","Large Logic Memory"],
+    correct: 0
+  },
+  {
+    q: "¿Cuál es la arquitectura más comúnmente utilizada en los LLM modernos?",
+    options: ["Redes convolucionales (CNN)","Redes recurrentes (RNN)","Transformers","Algoritmos genéticos"],
+    correct: 2
+  },
+  {
+    q: "¿Cuál de los siguientes es un ejemplo de LLM?",
+    options: ["Microsoft Excel","ChatGPT","Adobe Photoshop","AutoCAD"],
+    correct: 1
+  },
+  {
+    q: "¿Cuál de estas opciones es una limitación típica de los LLM?",
+    options: ["No pueden generar texto en más de un idioma","A veces inventan información (alucinaciones)","No pueden responder preguntas de cultura general","Siempre requieren conexión a internet para funcionar"],
+    correct: 1
+  },
+  {
+    q: "¿En qué área NO se usan comúnmente los LLM?",
+    options: ["Traducción automática","Generación de textos","Diagnóstico médico automatizado","Análisis de sentimientos"],
+    correct: 2
+  }
+];
+
+/* Emparejamiento */
+const matching = {
+  title: "Relaciona la Columna A con la Columna B",
+  left:  ["GPT","Transformer","Claude","LLaMA","Mistral"],
+  right: [
+    { key:"a", text:"Modelo de Meta" },
+    { key:"b", text:"Chatbot de Anthropic" },
+    { key:"c", text:"Arquitectura base de los LLM modernos" },
+    { key:"d", text:"Modelo de OpenAI" },
+    { key:"e", text:"Modelo europeo de código abierto" }
+  ],
+  // Respuestas correctas por índice de 'left' -> key de 'right'
+  solution: ["d","c","b","a","e"]
+};
+
+/* ==========================
+   Modal de cuestionario
+   ========================== */
+const overlay = document.getElementById('overlay');
+const quizContainer = document.getElementById('quizContainer');
+const feedback = document.getElementById('feedback');
+const submitAnswer = document.getElementById('submitAnswer');
+const playAgain = document.getElementById('playAgain');
+
+let currentQuiz = null; // {type:'mcq'|'match', data:...}
+
+function openQuiz(){
+  overlay.style.display = 'flex';
+  feedback.textContent = '';
+  playAgain.style.display = 'none';
+  submitAnswer.style.display = 'inline-block';
+
+  // 50/50: MCQ o Matching (si hay empate, preferir MCQ)
+  const isMcq = Math.random() < 0.5;
+  if(isMcq){
+    renderMCQ();
+  }else{
+    renderMatching();
+  }
+}
+
+function closeQuiz(){
+  overlay.style.display = 'none';
+}
+
+function renderMCQ(){
+  const idx = Math.floor(Math.random() * mcq.length);
+  const item = mcq[idx];
+  currentQuiz = { type:'mcq', index: idx };
+
+  quizContainer.innerHTML = `
+    <div class="qtext">${escapeHTML(item.q)}</div>
+    <div class="options" role="radiogroup" aria-label="Opciones">
+      ${item.options.map((opt,i)=>`
+        <label class="option">
+          <input type="radio" name="opt" value="${i}" />
+          <span><b>${String.fromCharCode(97+i)})</b> ${escapeHTML(opt)}</span>
+        </label>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderMatching(){
+  currentQuiz = { type:'match' };
+  // construir selects con opciones a-e
+  const right = matching.right;
+  const left  = matching.left;
+
+  const leftCol = `
+    <div class="col">
+      <b>Columna A</b>
+      ${left.map((txt,i)=>`<div class="pair"><span>${i+1}.</span><span>${escapeHTML(txt)}</span></div>`).join('')}
+    </div>
+  `;
+  const rightCol = `
+    <div class="col">
+      <b>Columna B</b>
+      ${right.map(r=>`<div class="pair"><b>${r.key})</b> <span>${escapeHTML(r.text)}</span></div>`).join('')}
+      <hr style="border:0;border-top:1px solid #1f2a40;margin:10px 0">
+      <b>Respuestas</b>
+      ${left.map((_,i)=>`
+        <div class="pair">
+          <span>${i+1} →</span>
+          <select name="m${i}">
+            <option value="">— elige —</option>
+            ${right.map(r=>`<option value="${r.key}">${r.key}</option>`).join('')}
+          </select>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  quizContainer.innerHTML = `
+    <div class="qtext">${escapeHTML(matching.title)}</div>
+    <div class="columns">${leftCol}${rightCol}</div>
+  `;
+}
+
+/* Comprobación de respuestas */
+submitAnswer.addEventListener('click', ()=>{
+  feedback.className = 'feedback';
+  if(!currentQuiz) return;
+
+  if(currentQuiz.type === 'mcq'){
+    const radios = quizContainer.querySelectorAll('input[name="opt"]');
+    let selected = null;
+    radios.forEach(r=>{ if(r.checked) selected = Number(r.value) });
+    if(selected === null){
+      feedback.textContent = "Selecciona una opción.";
+      return;
+    }
+    const item = mcq[currentQuiz.index];
+    if(selected === item.correct){
+      feedback.textContent = "✅ ¡Correcto! Puedes volver a jugar.";
+      feedback.classList.add('ok');
+      submitAnswer.style.display = 'none';
+      playAgain.style.display = 'inline-block';
+    }else{
+      const letter = String.fromCharCode(97 + item.correct);
+      feedback.innerHTML = `❌ Incorrecto. Intenta de nuevo. (Pista: la correcta es <b>${letter}</b>)`;
+      feedback.classList.add('err');
+    }
+  } else {
+    // matching
+    const answers = [];
+    let allChosen = true;
+    for(let i=0;i<matching.left.length;i++){
+      const sel = quizContainer.querySelector(`select[name="m${i}"]`);
+      const val = sel.value.trim();
+      if(!val) allChosen = false;
+      answers.push(val);
+    }
+    if(!allChosen){
+      feedback.textContent = "Completa todas las correspondencias.";
+      return;
+    }
+    const correct = matching.solution;
+    const ok = answers.every((v,i)=> v === correct[i]);
+    if(ok){
+      feedback.textContent = "✅ ¡Todo correcto! Puedes volver a jugar.";
+      feedback.classList.add('ok');
+      submitAnswer.style.display = 'none';
+      playAgain.style.display = 'inline-block';
+    }else{
+      feedback.innerHTML = "❌ Algunas relaciones no son correctas. Revisa y vuelve a intentar.";
+      feedback.classList.add('err');
+    }
+  }
+});
+
+playAgain.addEventListener('click', ()=>{
+  closeQuiz();
+  resetGame();
+  startGame();
+});
+
+/* Utilidad para escapar HTML */
+function escapeHTML(s){
+  return String(s).replace(/[&<>"']/g, (m)=> ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+}
+</script>
+</body>
+</html>
